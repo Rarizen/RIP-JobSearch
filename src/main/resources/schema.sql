@@ -29,3 +29,15 @@ CREATE TABLE IF NOT EXISTS applications (
     UNIQUE (candidate_id, vacancy_id)
 );
 CREATE INDEX IF NOT EXISTS applications_job ON applications(vacancy_id);
+
+CREATE TABLE IF NOT EXISTS catalog_events (
+    seq bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    event_id uuid NOT NULL UNIQUE,
+    event_type text NOT NULL,
+    application_id bigint NOT NULL,
+    vacancy_id bigint NOT NULL,
+    candidate_id bigint NOT NULL,
+    occurred_at timestamptz NOT NULL,
+    UNIQUE (application_id, event_type)
+);
+CREATE INDEX IF NOT EXISTS catalog_events_job ON catalog_events(vacancy_id, seq);
