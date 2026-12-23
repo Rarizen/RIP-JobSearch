@@ -66,3 +66,5 @@ java -version
 [ЛР 2. Схема PostgreSQL, транзакции и демонстрация](docs/02-postgres.md)
 
 [ЛР 3. Redis, TTL и проверка попаданий в кэш](docs/03-redis.md)
+
+[ЛР 4. Kafka, очередь событий и проверка повторной доставки](docs/04-kafka.md)
