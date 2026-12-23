@@ -1,6 +1,8 @@
 package ru.bmstu.jobs.recruitment;
 
 import java.util.List;
+import java.time.Duration;
+import ru.bmstu.jobs.JobCache;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -15,8 +17,11 @@ class RecruitmentService {
     private final ApplicationRepository applications;
     private final CatalogService catalog;
 
+    private final JobCache cache;
+
     RecruitmentService(CandidateRepository candidates, ApplicationRepository applications,
-                       CatalogService catalog) {
+                       CatalogService catalog, JobCache cache) {
+        this.cache = cache;
         this.candidates = candidates;
         this.applications = applications;
         this.catalog = catalog;
@@ -46,8 +51,9 @@ class RecruitmentService {
     }
 
     public ApplicationResponse find(long id) {
-        return response(applications.findById(id).orElseThrow(() ->
-                new ResponseStatusException(NOT_FOUND, "Отклик не найден")));
+        return cache.read("jobs:application:" + id, Duration.ofMinutes(1), ApplicationResponse.class,
+                () -> response(applications.findById(id).orElseThrow(() ->
+                        new ResponseStatusException(NOT_FOUND, "Отклик не найден"))));
     }
 
     public List<ApplicationResponse> history(long id) {
@@ -61,6 +67,7 @@ class RecruitmentService {
                 new ResponseStatusException(NOT_FOUND, "Отклик не найден"));
         if (a.status == State.REVIEWED) return response(a);
         a.status = State.REVIEWED;
+        cache.invalidateAfterCommit("jobs:application:" + id);
         return response(a);
     }
 
