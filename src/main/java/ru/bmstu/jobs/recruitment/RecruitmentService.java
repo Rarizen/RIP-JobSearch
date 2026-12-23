@@ -1,6 +1,7 @@
 package ru.bmstu.jobs.recruitment;
 
 import java.util.List;
+import static ru.bmstu.jobs.ApplicationEvent.Kind.*;
 import java.time.Duration;
 import ru.bmstu.jobs.JobCache;
 import org.springframework.stereotype.Service;
@@ -18,9 +19,11 @@ class RecruitmentService {
     private final CatalogService catalog;
 
     private final JobCache cache;
+    private final ApplicationOutbox outbox;
 
     RecruitmentService(CandidateRepository candidates, ApplicationRepository applications,
-                       CatalogService catalog, JobCache cache) {
+                       CatalogService catalog, JobCache cache, ApplicationOutbox outbox) {
+        this.outbox = outbox;
         this.cache = cache;
         this.candidates = candidates;
         this.applications = applications;
@@ -47,6 +50,7 @@ class RecruitmentService {
             throw new ResponseStatusException(CONFLICT, "Отклик уже отправлен");
         }
         var application = applications.save(new Application(person, vacancy, input.letter()));
+        outbox.enqueue(application, ApplicationSubmitted);
         return response(application);
     }
 
@@ -67,6 +71,7 @@ class RecruitmentService {
                 new ResponseStatusException(NOT_FOUND, "Отклик не найден"));
         if (a.status == State.REVIEWED) return response(a);
         a.status = State.REVIEWED;
+        outbox.enqueue(a, ApplicationReviewed);
         cache.invalidateAfterCommit("jobs:application:" + id);
         return response(a);
     }

@@ -41,3 +41,10 @@ CREATE TABLE IF NOT EXISTS catalog_events (
     UNIQUE (application_id, event_type)
 );
 CREATE INDEX IF NOT EXISTS catalog_events_job ON catalog_events(vacancy_id, seq);
+
+CREATE TABLE IF NOT EXISTS event_outbox (
+    seq bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    event_id uuid NOT NULL UNIQUE,
+    application_id bigint NOT NULL REFERENCES applications(id),
+    payload text NOT NULL
+);
