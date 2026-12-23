@@ -1,6 +1,8 @@
 package ru.bmstu.jobs.catalog;
 
 import java.util.List;
+import java.time.Duration;
+import ru.bmstu.jobs.JobCache;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,7 +16,10 @@ public class CatalogService {
     private final CompanyRepository companies;
     private final VacancyRepository vacancies;
 
-    CatalogService(CompanyRepository companies, VacancyRepository vacancies) {
+    private final JobCache cache;
+
+    CatalogService(CompanyRepository companies, VacancyRepository vacancies, JobCache cache) {
+        this.cache = cache;
         this.companies = companies;
         this.vacancies = vacancies;
     }
@@ -52,6 +57,7 @@ public class CatalogService {
     @Transactional
     public VacancyResponse update(long id, VacancyRequest input) {
         var job = locked(id);
+        cache.invalidateAfterCommit("jobs:vacancy:" + id);
         job.change(input, company(input.companyId()));
         return response(job);
     }
@@ -64,8 +70,9 @@ public class CatalogService {
     }
 
     public VacancyResponse find(long id) {
-        return response(vacancies.findById(id).orElseThrow(() ->
-                new ResponseStatusException(NOT_FOUND, "Вакансия не найдена")));
+        return cache.read("jobs:vacancy:" + id, Duration.ofMinutes(5), VacancyResponse.class,
+                () -> response(vacancies.findById(id).orElseThrow(() ->
+                        new ResponseStatusException(NOT_FOUND, "Вакансия не найдена"))));
     }
 
     private Vacancy locked(long id) {
