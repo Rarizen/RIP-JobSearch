@@ -1,84 +1,93 @@
 package ru.bmstu.jobs.catalog;
 
-import java.util.*;
+import java.util.List;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import static org.springframework.http.HttpStatus.*;
 import static ru.bmstu.jobs.catalog.CatalogDto.*;
 
 @Service
+@Transactional(readOnly = true)
 public class CatalogService {
-    private final CatalogRepository repo;
+    private final CompanyRepository companies;
+    private final VacancyRepository vacancies;
 
-    CatalogService(CatalogRepository repo) {
-        this.repo = repo;
+    CatalogService(CompanyRepository companies, VacancyRepository vacancies) {
+        this.companies = companies;
+        this.vacancies = vacancies;
     }
 
-    synchronized CompanyResponse createCompany(CompanyRequest input) {
-        var company = new Company(repo.nextId(), input.name(), input.description(), input.website());
-        repo.save(company);
-        return response(company);
+    @Transactional
+    public CompanyResponse createCompany(CompanyRequest input) {
+        return response(companies.save(new Company(input)));
     }
 
-    List<CompanyResponse> companies() {
-        return repo.companies().stream().sorted(Comparator.comparingLong(Company::id))
-                .map(this::response).toList();
+    public List<CompanyResponse> companies() {
+        return companies.findAll(Sort.by("id")).stream().map(this::response).toList();
     }
 
-    private void checkCompany(long id) {
-        if (!repo.hasCompany(id)) throw new ResponseStatusException(NOT_FOUND, "Компания не найдена");
+    private Company company(long id) {
+        return companies.findById(id).orElseThrow(() ->
+                new ResponseStatusException(NOT_FOUND, "Компания не найдена"));
     }
 
-    synchronized void deleteCompany(long id) {
-        checkCompany(id);
-        if (repo.vacancies().stream().anyMatch(v -> v.companyId() == id)) {
+    @Transactional
+    public void deleteCompany(long id) {
+        var owner = company(id);
+        if (vacancies.existsByCompanyId(id)) {
             throw new ResponseStatusException(CONFLICT, "У компании есть вакансии");
         }
-        repo.deleteCompany(id);
+        companies.delete(owner);
     }
 
-    synchronized VacancyResponse create(VacancyRequest input) {
-        return save(repo.nextId(), input);
+    @Transactional
+    public VacancyResponse create(VacancyRequest input) {
+        var job = new Vacancy();
+        job.change(input, company(input.companyId()));
+        return response(vacancies.save(job));
     }
 
-    synchronized VacancyResponse update(long id, VacancyRequest input) {
-        find(id);
-        return save(id, input);
+    @Transactional
+    public VacancyResponse update(long id, VacancyRequest input) {
+        var job = locked(id);
+        job.change(input, company(input.companyId()));
+        return response(job);
     }
 
-    private VacancyResponse save(long id, VacancyRequest input) {
-        checkCompany(input.companyId());
-        var vacancy = new Vacancy(id, input.title(), input.description(), input.salary(),
-                input.requirements(), input.companyId(), input.status());
-        repo.save(vacancy);
-        return response(vacancy);
+    public List<VacancyResponse> search(String query, Status status) {
+        var jobs = status == null
+                ? vacancies.findByTitleContainingIgnoreCaseOrderById(query.strip())
+                : vacancies.findByTitleContainingIgnoreCaseAndStatusOrderById(query.strip(), status);
+        return jobs.stream().map(this::response).toList();
     }
 
-    List<VacancyResponse> search(String query, Status status) {
-        String term = query.strip().toLowerCase(Locale.ROOT);
-        return repo.vacancies().stream()
-                .filter(v -> status == null || v.status() == status)
-                .filter(v -> v.title().toLowerCase(Locale.ROOT).contains(term))
-                .sorted(Comparator.comparingLong(Vacancy::id)).map(this::response).toList();
-    }
-
-    VacancyResponse find(long id) {
-        return response(repo.find(id).orElseThrow(() ->
+    public VacancyResponse find(long id) {
+        return response(vacancies.findById(id).orElseThrow(() ->
                 new ResponseStatusException(NOT_FOUND, "Вакансия не найдена")));
     }
 
-    public void requireActive(long id) {
-        if (find(id).status() != Status.ACTIVE) {
+    private Vacancy locked(long id) {
+        return vacancies.findLockedById(id).orElseThrow(() ->
+                new ResponseStatusException(NOT_FOUND, "Вакансия не найдена"));
+    }
+
+    @Transactional
+    public Vacancy requireActive(long id) {
+        var job = locked(id);
+        if (job.status != Status.ACTIVE) {
             throw new ResponseStatusException(CONFLICT, "Вакансия закрыта");
         }
+        return job;
     }
 
     private CompanyResponse response(Company c) {
-        return new CompanyResponse(c.id(), c.name(), c.description(), c.website());
+        return new CompanyResponse(c.id, c.name, c.description, c.website);
     }
 
     private VacancyResponse response(Vacancy v) {
-        return new VacancyResponse(v.id(), v.title(), v.description(), v.salary(),
-                v.requirements(), v.companyId(), v.status());
+        return new VacancyResponse(v.id, v.title, v.description, v.salary,
+                v.requirements, v.company.getId(), v.status);
     }
 }
