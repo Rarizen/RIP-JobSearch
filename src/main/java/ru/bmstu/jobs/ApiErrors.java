@@ -9,6 +9,11 @@ import org.springframework.web.server.ResponseStatusException;
 
 @RestControllerAdvice
 public class ApiErrors {
+    @ExceptionHandler(org.springframework.dao.DataIntegrityViolationException.class)
+    ProblemDetail conflict() {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, "Нарушена уникальность или связь данных");
+    }
+
     @ExceptionHandler(ResponseStatusException.class)
     ProblemDetail business(ResponseStatusException ex) {
         return ex.getBody();
